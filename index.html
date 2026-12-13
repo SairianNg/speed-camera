@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Speed Camera Simulator</title>
+<meta name="claude:search" content="An interactive speed-camera simulator for a calculus project: a cartoon tabby cat drives a small car past a camera, with a step-by-step guide,, and the viewer can stop it at any moment to read its true speed, the forward and central difference estimates, the measurement error and whether a ticket would be issued. Sliders change the frame spacing h and the position noise ε, and charts show speed over time and the U-shaped error curve. It resembles a physics lab applet or numerical-differentiation explainer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab explainer for classmates, clear and a bit playful
+   IDEA: a roadside speed-camera console: road scene on top, readout panel like a camera display
+   PICTURE: the road with the cat-driven car, camera pole and limit sign, sample ticks at t−h, t, t+h
+   COLOUR and TYPE: asphalt ink, road-sign yellow, limit-sign red; Overpass (highway lettering)
+   LAYOUT: scene full width, control strip, then readout + two charts */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ea,#15171a);--card:light-dark(#fff,#1f2226);--ink:light-dark(#1b1e22,#eceae3);--mute:light-dark(#5d6168,#a4a7ad);--line:light-dark(#dcd8cc,#33373d);--road:light-dark(#3a3d42,#2a2d31);--grass:light-dark(#9cc47a,#2e4a2a);--yel:#f5c400;--red:#d7261e;--vf:#2f6fd6;--vc:#e07a10;--ok:#1d8a4a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.05;text-wrap:balance;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px)}
+.num{font-family:"Overpass Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:26px 0 14px}
+header h1{font-size:clamp(28px,4vw,44px);font-weight:800}
+header p{margin:8px 0 0;color:var(--mute);max-width:70ch}
+</style>
+<header class="wrap">
+  <h1>Stop the car. Is the camera right?</h1>
+  <p>A camera records the car's position 30 times a second, each reading off by up to ε. Press <b>Stop</b> at any moment to compare the true speed with the two estimates the camera can compute. Position model: <span class="num">s(t) = 10t + 1.5t² − 0.1t³</span> m.</p>
+</header>
+
+<style>
+.guide{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 18px;align-items:center;background:var(--yel);color:#1b1e22;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+.dots{display:flex;gap:6px}
+.dots button{min-height:36px;width:36px;padding:0;border-radius:99px;border:2px solid #1b1e22;background:transparent;color:#1b1e22}
+.dots button[aria-current=true]{background:#1b1e22;color:var(--yel)}
+.gtext b{display:block;font-size:18px;line-height:1.2}
+.gtext p{margin:2px 0 0;font-size:15px;line-height:1.45}
+.gnav{display:flex;gap:8px}
+.gnav button{background:#1b1e22;color:#fff;border-color:#1b1e22}
+.gnav button:first-child{background:transparent;color:#1b1e22}
+@media(max-width:760px){.guide{grid-template-columns:1fr}}
+.scene{background:linear-gradient(light-dark(#bfe0f0,#0f2333),light-dark(#e6f2f7,#1a2b38));border-radius:14px;overflow:hidden;position:relative;height:clamp(210px,28vw,280px);cursor:pointer;box-shadow:0 1px 0 var(--line)}
+.scene svg{position:absolute;inset:0;width:100%;height:100%}
+.paused-tag{position:absolute;right:14px;top:12px;background:var(--red);color:#fff;font-weight:800;padding:4px 12px;border-radius:99px;font-size:14px;display:none}
+.scene.paused .paused-tag{display:block}
+</style>
+<div class="wrap">
+  <div class="guide" aria-live="polite">
+    <div class="dots" id="dots"></div>
+    <div class="gtext"><b id="gtitle"></b><p id="gbody"></p></div>
+    <div class="gnav"><button id="gprev">← Back</button><button id="gnext">Next →</button></div>
+  </div>
+  <div class="scene" id="scene" title="Click to stop / resume"><svg id="sv"></svg><div class="paused-tag">STOPPED</div></div>
+</div>
+
+<style>
+.ctrl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 22px;align-items:center;padding-block:16px 6px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.main{background:var(--red);border-color:var(--red);color:#fff;min-width:118px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.time{display:flex;gap:12px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--red);height:44px}
+.sliders{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 22px}
+.sl label{display:flex;justify-content:space-between;font-size:14px;color:var(--mute)}
+.sl label b{color:var(--ink)}.sl small{display:block;font-size:13px;color:var(--mute);line-height:1.3;margin-top:-2px}
+select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;width:100%}
+@media(max-width:760px){.ctrl{grid-template-columns:1fr}.sliders{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="wrap ctrl">
+  <div class="btns">
+    <button class="main" id="play">▶ Drive</button>
+    <button id="reset">↺ Restart</button>
+    <button id="reroll">New noise</button>
+    <button id="find">Find a false ticket</button>
+  </div>
+  <div class="time"><span class="num" id="tlab">t = 0.00 s</span><input type="range" id="tslider" min="0" max="10" step="0.0333333" value="0" aria-label="Time"></div>
+  <div class="sliders">
+    <div class="sl"><label for="k">Spacing h <b class="num" id="klab"></b></label><small>Time between the two photos the camera compares</small><input type="range" id="k" min="1" max="45" value="19"></div>
+    <div class="sl"><label for="eps">Noise ε <b class="num" id="elab"></b></label><small>How far off each position reading can be</small><input type="range" id="eps" min="0" max="0.3" step="0.005" value="0.05"></div>
+    <div class="sl"><label for="lim">Speed limit <b class="num" id="llab"></b></label><small>Above this, the camera gives a ticket</small><input type="range" id="lim" min="40" max="70" step="1" value="60"></div>
+    <div class="sl"><label for="rate">Playback</label><small>Slow it down to watch closely</small><select id="rate"><option value="0.25">0.25× slow motion</option><option value="0.5">0.5×</option><option value="1" selected>1× real time</option></select></div>
+  </div>
+</div>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;padding-block:14px 30px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:18px;font-weight:800;margin-bottom:10px}
+ .rows{display:grid;gap:8px;margin-bottom:6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;background:light-dark(#f6f4ee,#181b1e)}
+.row span{font-weight:600;font-size:15px}
+.row b{font-size:clamp(20px,2.2vw,26px);font-weight:500}.row b u{text-decoration:none;font-size:13px;margin-left:3px;color:var(--mute)}
+.row em{font-style:normal;font-weight:800;font-size:14px;padding:4px 10px;border-radius:99px;white-space:nowrap}
+.c-ok{background:light-dark(#d9f2e2,#163a25);color:var(--ok)}.c-bad{background:light-dark(#fde0dc,#4a1714);color:light-dark(#b51d16,#ff8a80)}.c-n{background:var(--line);color:var(--ink)}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+@media(max-width:460px){.row{grid-template-columns:minmax(0,1fr) auto}.row em{grid-column:1/-1;justify-self:start}}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.big div{border-radius:10px;padding:10px;background:light-dark(#f6f4ee,#181b1e)}
+.big small{display:block;font-size:13px;color:var(--mute)}
+.big .num{font-size:clamp(20px,2.2vw,26px);font-weight:500}.big .num u{text-decoration:none;font-size:13px;margin-left:3px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td:first-child,th:first-child{text-align:left}
+.verdict{font-weight:800}
+.v-ok{color:var(--ok)}.v-bad{color:var(--red)}
+.note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.fig{position:relative;min-height:250px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.charts{display:grid;gap:18px}
+.key{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:6px}
+.key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+</style>
+<div class="wrap grid">
+  <div class="card" aria-live="polite">
+    <h2 id="sttitle">Camera readout</h2>
+    <div class="rows">
+      <div class="row"><span>Really going</span><b class="num" id="vt"></b><em id="chT"></em></div>
+      <div class="row"><span style="color:var(--vc)">Camera, central v<sub>C</sub></span><b class="num" id="vcB"></b><em id="vdc"></em></div>
+      <div class="row"><span style="color:var(--vf)">Camera, forward v<sub>F</sub></span><b class="num" id="vfB"></b><em id="vdf"></em></div>
+    </div>
+    <p class="note" id="whole"></p>
+    <details>
+      <summary>Show the math</summary>
+    <table>
+      <thead><tr><th></th><th>Forward v<sub>F</sub></th><th>Central v<sub>C</sub></th></tr></thead>
+      <tbody>
+        <tr><td>Uses positions at</td><td class="num">t, t+h</td><td class="num">t−h, t+h</td></tr>
+        <tr><td>Error now (km/h)</td><td class="num" id="ef"></td><td class="num" id="ec"></td></tr>
+        <tr><td>… from the curve</td><td class="num" id="tf"></td><td class="num" id="tc"></td></tr>
+        <tr><td>… from noisy readings</td><td class="num" id="nf"></td><td class="num" id="nc"></td></tr>
+        <tr><td>Worst-case bound</td><td class="num" id="bf"></td><td class="num" id="bc"></td></tr>
+      </tbody>
+    </table>
+    <p class="note" id="pos"></p>
+    <p class="note">Bounds: forward |s″(t)/2·h − 0.1h²| + 2ε/h, central 0.1h² + ε/h. Best central spacing from calculus: h* = (5ε)<sup>1/3</sup> = <span class="num" id="hstar"></span>.</p>
+    </details>
+  </div>
+  <div class="charts">
+    <div class="card">
+      <h2>Speed over the whole pass</h2>
+      <div class="fig" id="f1"><svg id="c1"></svg></div>
+      <div class="key"><span><i style="background:var(--ink)"></i>true</span><span><i style="background:var(--vf)"></i>forward</span><span><i style="background:var(--vc)"></i>central</span><span><i style="background:var(--red)"></i>limit</span></div>
+    </div>
+    <div class="card">
+      <h2>Error vs spacing h at this moment</h2>
+      <div class="fig" id="f2"><svg id="c2"></svg></div>
+      <div class="key"><span><i style="background:var(--vf)"></i>forward, mean of 400 noise draws</span><span><i style="background:var(--vc)"></i>central</span><span>dashed = worst-case bound</span><span>● your h</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const FPS=30,T0=-2,NF=14*FPS+1;
+const s=t=>10*t+1.5*t*t-0.1*t*t*t, v=t=>10+3*t-0.3*t*t, acc=t=>3-0.6*t;
+const $=id=>document.getElementById(id);
+let seed=7,U=new Float64Array(NF),t=0,playing=false,last=0,cache=null;
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let r=Math.imul(a^a>>>15,1|a);r=r+Math.imul(r^r>>>7,61|r)^r;return((r^r>>>14)>>>0)/4294967296}}
+function draw(){const r=mulberry(seed);for(let j=0;j<NF;j++)U[j]=2*r()-1;cache=null}
+const MC=400,MU=Array.from({length:MC},()=>[2*Math.random()-1,2*Math.random()-1,2*Math.random()-1]);
+const P=()=>({k:+$('k').value,eps:+$('eps').value,lim:+$('lim').value/3.6});
+const tj=j=>T0+j/FPS, m=(j,eps)=>s(tj(j))+eps*U[j], J=t=>Math.round((t-T0)*FPS);
+function est(i,k,eps){const h=k/FPS;return{F:(m(i+k,eps)-m(i,eps))/h,C:(m(i+k,eps)-m(i-k,eps))/(2*h)}}
+const kmh=x=>(x*3.6).toFixed(1)+' km/h', sg=x=>(x>=0?'+':'−')+Math.abs(x*3.6).toFixed(2);
+
+// ---------- road scene
+const scene=$('scene'),sv=$('sv');
+const scooter=`<g id="scoot">
+ <ellipse cx="66" cy="93" rx="62" ry="5" fill="#000" opacity=".22"/>
+ <path d="M44 30 Q20 26 8 36 Q22 34 30 40 Q18 44 12 52 Q30 44 46 42Z" fill="#7b4fc9"/>
+ <rect x="47" y="34" width="26" height="22" rx="9" fill="#f08a24"/>
+ <path d="M47 22 L49 6 L58 17Z" fill="#f08a24"/><path d="M50 18 L51 10 L55 16Z" fill="#f7b6b6"/>
+ <path d="M63 17 L71 5 L74 21Z" fill="#f08a24"/><path d="M66 16 L70 9 L71 18Z" fill="#f7b6b6"/>
+ <ellipse cx="61" cy="27" rx="15" ry="13" fill="#f08a24"/>
+ <path d="M56 15 L57 20 M61 14 L61 19 M66 15 L65 20" stroke="#b8560f" stroke-width="2.2" stroke-linecap="round"/>
+ <ellipse cx="64" cy="33" rx="8" ry="5.5" fill="#fde7c8"/>
+ <ellipse cx="57" cy="26" rx="3.2" ry="3.8" fill="#3cb371"/><ellipse cx="68" cy="26" rx="3.2" ry="3.8" fill="#3cb371"/>
+ <ellipse cx="57.6" cy="26.4" rx="1.3" ry="2.6" fill="#16202a"/><ellipse cx="68.6" cy="26.4" rx="1.3" ry="2.6" fill="#16202a"/>
+ <path d="M62 31 L66 31 L64 33.5Z" fill="#e86a8a"/>
+ <path d="M70 33 L82 31 M70 35 L82 36 M58 33 L47 31 M58 35 L47 36" stroke="#5a4636" stroke-width="1"/>
+ <path d="M6 72 Q4 57 18 55 L44 52 L52 45 L80 45 L90 53 L118 56 Q129 58 128 71 L126 81 L8 81Z" fill="#17a39a"/>
+ <path d="M12 64 L122 64" stroke="#0f7d76" stroke-width="2"/>
+ <path d="M14 58 Q40 54 52 50" stroke="#7fe0d6" stroke-width="3" fill="none" opacity=".75"/>
+ <path d="M80 45 L86 30 L89 31 L85 47Z" fill="#cfeefa" opacity=".85" stroke="#7f8a93" stroke-width="1"/>
+ <circle cx="77" cy="42" r="6" fill="none" stroke="#2b2b2b" stroke-width="2.5"/>
+ <circle cx="75" cy="40" r="3.6" fill="#f08a24"/>
+ <circle cx="124" cy="62" r="3.5" fill="#ffe27a"/><rect x="5" y="60" width="4" height="6" rx="1.5" fill="#e0412f"/>
+ <circle cx="30" cy="80" r="13" fill="#222"/><circle cx="30" cy="80" r="5.5" fill="#c9c9c9"/>
+ <circle cx="104" cy="80" r="13" fill="#222"/><circle cx="104" cy="80" r="5.5" fill="#c9c9c9"/></g>`;
+function drawScene(){
+  const W=sv.clientWidth,H=sv.clientHeight,{k,eps,lim}=P();
+  const road0=H*.55,road1=H*.86,L=8,R=W-8,X=x=>L+(x+5)/(s(10)+15)*(R-L);
+  const i=J(t),sc=Math.max(.45,Math.min(1,W/1100));
+  let o=`<rect x="0" y="${road0}" width="${W}" height="${road1-road0}" fill="var(--road)"/>
+  <rect x="0" y="${road1}" width="${W}" height="${H-road1}" fill="var(--grass)"/>
+  <line x1="0" x2="${W}" y1="${(road0+road1)/2}" y2="${(road0+road1)/2}" stroke="#f5c400" stroke-width="3" stroke-dasharray="22 16"/>`;
+  for(let d=0;d<=150;d+=10){const x=X(d);o+=`<line x1="${x}" x2="${x}" y1="${road1}" y2="${road1+6}" stroke="var(--ink)"/>`;
+    if(W>520||d%30==0)o+=`<text x="${x}" y="${road1+20}" font-size="12" text-anchor="middle" fill="var(--ink)">${d} m</text>`}
+  // camera pole + limit sign
+  const cx=X(75);
+  o+=`<rect x="${cx-3}" y="${road0-70}" width="6" height="70" fill="#7b7f86"/>
+   <rect x="${cx-16}" y="${road0-84}" width="32" height="20" rx="4" fill="#2a2d31"/><circle cx="${cx+9}" cy="${road0-74}" r="5" fill="#5ab0ff"/>
+   <circle cx="${cx-44}" cy="${road0-52}" r="20" fill="#fff" stroke="var(--red)" stroke-width="6"/>
+   <text x="${cx-44}" y="${road0-46}" text-anchor="middle" font-size="16" font-weight="800" fill="#111">${Math.round(lim*3.6)}</text>
+   <rect x="${cx-46}" y="${road0-32}" width="4" height="32" fill="#7b7f86"/>`;
+  // sample ticks
+  const tk=[[i-k,'t−h','var(--vc)'],[i,'t','var(--vf)'],[i+k,'t+h','var(--ink)']];
+  const ty=road0-12;
+  o+=`<line x1="${X(m(i-k,eps))}" x2="${X(m(i+k,eps))}" y1="${ty}" y2="${ty}" stroke="var(--ink)" stroke-width="1.5" opacity=".5"/>`;
+  const gap=Math.abs(X(m(i+k,eps))-X(m(i,eps)));
+  tk.forEach(([j,lab,c],n)=>{const x=X(m(j,eps));o+=`<path d="M${x-6} ${ty-10} L${x+6} ${ty-10} L${x} ${ty}Z" fill="${c}"/>`;
+    if(gap>34||n==1)o+=`<text x="${x}" y="${ty-15-(n==1&&gap>34?14:0)}" font-size="12" font-weight="700" text-anchor="middle" fill="var(--ink)">${gap>34?lab:'t−h, t, t+h'}</text>`});
+  const dS=m(i+k,eps)-m(i-k,eps),dT=2*k/FPS,txt=`Camera: ${dS.toFixed(2)} m ÷ ${dT.toFixed(2)} s = ${(dS/dT*3.6).toFixed(1)} km/h`;
+  const fs=W<520?12:15,tw=txt.length*fs*.56;
+  o+=`<rect x="10" y="10" width="${tw+16}" height="${fs+12}" rx="6" fill="#fff" opacity=".92"/><text x="18" y="${10+fs+3}" font-size="${fs}" font-weight="700" fill="#1b1e22">${txt}</text>`;
+  const vx=X(s(t)), vy=(road0+road1)/2+6;
+  o+=`<g transform="translate(${vx-126*sc} ${vy-93*sc}) scale(${sc})">${scooter}</g>`;
+  sv.innerHTML=o;
+}
+
+// ---------- speed chart
+const c1=$('c1');
+function seriesPaths(W,H,pad,k,eps,X,Y){
+  const key=[W,H,k,eps,seed].join();if(cache&&cache.key==key)return cache;
+  let pt='',pf='',pc='';for(let j=J(0);j<=J(10);j++){const tt=tj(j),e=est(j,k,eps);
+    pt+=(pt?'L':'M')+X(tt).toFixed(1)+' '+Y(v(tt)*3.6).toFixed(1);
+    pf+=(pf?'L':'M')+X(tt).toFixed(1)+' '+Y(e.F*3.6).toFixed(1);
+    pc+=(pc?'L':'M')+X(tt).toFixed(1)+' '+Y(e.C*3.6).toFixed(1)}
+  cache={key,pt,pf,pc};return cache}
+function drawSpeed(){
+  const W=c1.clientWidth,H=c1.clientHeight,{k,eps,lim}=P();
+  const pl=40,pr=10,pt0=10,pb=26,lo=25,hi=80;
+  const X=x=>pl+x/10*(W-pl-pr),Y=y=>pt0+(hi-Math.max(lo,Math.min(hi,y)))/(hi-lo)*(H-pt0-pb);
+  const c=seriesPaths(W,H,0,k,eps,X,Y),i=J(t),e=est(i,k,eps);
+  let o='';for(let y=30;y<=80;y+=10)o+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(y)+4}" font-size="12" text-anchor="end" fill="var(--mute)">${y}</text>`;
+  for(let x=0;x<=10;x+=W<520?5:2)o+=`<text x="${X(x)}" y="${H-6}" font-size="12" text-anchor="${x==10?'end':x==0?'start':'middle'}" fill="var(--mute)">${x} s</text>`;
+  o+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(lim*3.6)}" y2="${Y(lim*3.6)}" stroke="var(--red)" stroke-dasharray="6 5" stroke-width="2"/>
+  <path d="${c.pf}" stroke="var(--vf)" fill="none" stroke-width="1.3" opacity=".8"/><path d="${c.pc}" stroke="var(--vc)" fill="none" stroke-width="1.6"/>
+  <path d="${c.pt}" stroke="var(--ink)" fill="none" stroke-width="2.5"/>
+  <line x1="${X(t)}" x2="${X(t)}" y1="${pt0}" y2="${H-pb}" stroke="var(--ink)" stroke-width="1"/>
+  <circle cx="${X(t)}" cy="${Y(e.F*3.6)}" r="5" fill="var(--vf)"/><circle cx="${X(t)}" cy="${Y(e.C*3.6)}" r="5" fill="var(--vc)"/><circle cx="${X(t)}" cy="${Y(v(t)*3.6)}" r="5" fill="var(--ink)"/>
+  <text x="${pl+4}" y="${pt0+12}" font-size="12" fill="var(--mute)">km/h</text>`;
+  c1.innerHTML=o;
+}
+
+// ---------- error vs h chart
+const c2=$('c2');
+function drawErr(){
+  const W=c2.clientWidth,H=c2.clientHeight,{k,eps}=P(),tt=Math.round(t*FPS)/FPS;
+  const pl=46,pr=10,pt0=10,pb=26,ks=Array.from({length:45},(_,n)=>n+1);
+  const mf=[],mc=[],bf=[],bc=[];
+  ks.forEach(kk=>{const h=kk/FPS,trF=acc(tt)/2*h-0.1*h*h,trC=-0.1*h*h;let sf=0,sc=0;
+    for(const u of MU){sf+=Math.abs(trF+eps*(u[1]-u[0])/h);sc+=Math.abs(trC+eps*(u[1]-u[2])/(2*h))}
+    mf.push(sf/MC*3.6);mc.push(sc/MC*3.6);bf.push((Math.abs(trF)+2*eps/h)*3.6);bc.push((0.1*h*h+eps/h)*3.6)});
+  const all=[...mf,...mc,...bf,...bc].filter(x=>x>0);
+  const lmin=Math.floor(Math.log10(Math.max(1e-4,Math.min(...all)))),lmax=Math.ceil(Math.log10(Math.max(...all))),
+    X=kk=>pl+(kk-1)/44*(W-pl-pr),Y=y=>pt0+(lmax-Math.log10(Math.max(y,10**lmin)))/(lmax-lmin)*(H-pt0-pb);
+  const path=a=>a.map((y,n)=>(n?'L':'M')+X(n+1).toFixed(1)+' '+Y(y).toFixed(1)).join('');
+  let o='';for(let p=lmin;p<=lmax;p++)o+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(10**p)}" y2="${Y(10**p)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(10**p)+4}" font-size="12" text-anchor="end" fill="var(--mute)">${10**p>=1?10**p:(10**p).toPrecision(1)}</text>`;
+  [1,15,30,45].forEach(kk=>o+=`<text x="${X(kk)}" y="${H-6}" font-size="12" text-anchor="${kk==1?'start':kk==45?'end':'middle'}" fill="var(--mute)">${(kk/FPS).toFixed(2)} s</text>`);
+  o+=`<path d="${path(bf)}" stroke="var(--vf)" stroke-dasharray="5 4" fill="none" opacity=".7"/><path d="${path(bc)}" stroke="var(--vc)" stroke-dasharray="5 4" fill="none" opacity=".7"/>
+  <path d="${path(mf)}" stroke="var(--vf)" fill="none" stroke-width="2.2"/><path d="${path(mc)}" stroke="var(--vc)" fill="none" stroke-width="2.2"/>
+  <circle cx="${X(k)}" cy="${Y(mf[k-1])}" r="6" fill="var(--vf)" stroke="var(--card)" stroke-width="2"/><circle cx="${X(k)}" cy="${Y(mc[k-1])}" r="6" fill="var(--vc)" stroke="var(--card)" stroke-width="2"/>
+  <text x="${pl+4}" y="${pt0+12}" font-size="12" fill="var(--mute)">error, km/h (log)</text>`;
+  c2.innerHTML=o;
+}
+
+// ---------- readout
+function verdict(tr,es,el){const a=tr>el,b=es>el;
+  return a&&b?['✓ Correct ticket','v-ok']:!a&&!b?['✓ Correct, no ticket','v-ok']:b?['✗ False ticket','v-bad']:['✗ Missed speeder','v-bad']}
+function wrongRate(k,eps,lim){let wf=0,wc=0,n=0;for(let j=J(0);j<=J(10);j++){const tr=v(tj(j))>lim,e=est(j,k,eps);n++;if((e.F>lim)!=tr)wf++;if((e.C>lim)!=tr)wc++}return[wf/n*100,wc/n*100]}
+function readout(){
+  const {k,eps,lim}=P(),i=J(t),tt=tj(i),h=k/FPS,e=est(i,k,eps),tv=v(tt);
+  $('sttitle').textContent=playing?'Camera readout (live)':`Camera readout, stopped at t = ${tt.toFixed(2)} s`;
+  [['vt',tv],['vfB',e.F],['vcB',e.C]].forEach(([id,x])=>$(id).innerHTML=(x*3.6).toFixed(1)+'<u>km/h</u>');
+  $('chT').textContent=tv>lim?'Speeding':'Under the limit';$('chT').className=tv>lim?'c-bad':'c-n';
+  const trF=acc(tt)/2*h-0.1*h*h,trC=-0.1*h*h;
+  $('ef').textContent=sg(e.F-tv);$('ec').textContent=sg(e.C-tv);
+  $('tf').textContent=sg(trF);$('tc').textContent=sg(trC);
+  $('nf').textContent=sg(e.F-tv-trF);$('nc').textContent=sg(e.C-tv-trC);
+  $('bf').textContent='±'+((Math.abs(trF)+2*eps/h)*3.6).toFixed(2);$('bc').textContent='±'+((0.1*h*h+eps/h)*3.6).toFixed(2);
+  [['vdf',e.F],['vdc',e.C]].forEach(([id,x])=>{const[tx,cl]=verdict(tv,x,lim);$(id).textContent=tx;$(id).className=cl=='v-ok'?'c-ok':'c-bad'});
+  const[wf,wc]=wrongRate(k,eps,lim);$('whole').textContent=`Over the whole drive with these settings, the camera gets the verdict wrong ${wc.toFixed(1)}% of the time with central and ${wf.toFixed(1)}% with forward.`;
+  $('pos').textContent=`True position ${s(tt).toFixed(2)} m; camera reads ${m(i,eps).toFixed(2)} m (off by ${((m(i,eps)-s(tt))*100).toFixed(1)} cm). Errors in km/h; "from noise" is the part caused by the ε readings.`;
+  $('hstar').textContent=`${(Math.cbrt(5*eps)).toFixed(2)} s ≈ ${Math.max(1,Math.round(Math.cbrt(5*eps)*FPS))} frames`;
+}
+
+function labels(){const{k,eps,lim}=P();$('klab').textContent=`${k} fr = ${(k/FPS).toFixed(3)} s`;$('elab').textContent=`${(eps*100).toFixed(1)} cm`;$('llab').textContent=`${Math.round(lim*3.6)} km/h`;$('tlab').textContent=`t = ${tj(J(t)).toFixed(2)} s`;$('tslider').value=t}
+let lastErr=-1;
+function render(force){labels();drawScene();drawSpeed();readout();
+  if(force||!playing||Math.abs(t-lastErr)>.25){drawErr();lastErr=t}
+  scene.classList.toggle('paused',!playing&&t>0&&t<10);$('play').textContent=playing?'■ Stop':(t>=10?'▶ Drive again':'▶ Drive')}
+function loop(now){if(!playing)return;const dt=Math.min(.05,(now-last)/1000);last=now;t=Math.min(10,t+dt*+$('rate').value);if(t>=10)playing=false;render();if(playing)requestAnimationFrame(loop)}
+function toggle(){if(!playing&&t>=10)t=0;playing=!playing;if(playing){last=performance.now();requestAnimationFrame(loop)}render(true)}
+
+function findFalse(k,eps,lim,from,to){for(let j=J(from);j<=J(to);j++){const tr=v(tj(j))>lim,e=est(j,k,eps);if(!tr&&(e.C>lim||e.F>lim))return tj(j)}return null}
+function setP(o){for(const id of['k','eps','lim'])if(o[id]!=null)$(id).value=o[id];cache=null}
+let tFalse=3.1;
+const STEPS=[
+ {t:'The camera only sees photos',b:'It can\'t measure speed directly. It takes 30 photos a second, reads the car\'s position in each, then divides distance moved by the time between two photos. The arrows on the road mark the photos it uses.',go:()=>{setP({k:19,eps:0.05,lim:60});t=2}},
+ {t:'Photos closer together, perfect camera',b:'If every position were exact, photos closer together (smaller h) give a better speed. That is the derivative idea: let h shrink to 0. Here the readings have no error and h is one frame, so the camera is spot on.',go:()=>{setP({k:1,eps:0,lim:60});t=2}},
+ {t:'Photos closer together, real camera',b:'Real readings are off by a few cm. Over 1/30 s, a 5 cm slip looks like a jump of several km/h. Here the car is under the limit, but the camera still gives a ticket.',go:()=>{setP({k:1,eps:0.05,lim:60});const f=findFalse(1,0.05,LIM60(),2.4,3.3);tFalse=f??3.1;t=tFalse}},
+ {t:'The sweet spot',b:'Spread the photos about 0.6 s apart: the noise is divided by a bigger time, and the curve is still almost straight over that span. Same moment, now the verdict is right. The lower chart shows the trade-off: error is U-shaped, best h at the bottom.',go:()=>{setP({k:19,eps:0.05,lim:60});t=tFalse}},
+ {t:'Your turn',b:'Press Drive and stop the car whenever you like. Change h and ε, or press "Find a false ticket" to jump to a moment where the camera is wrong.',go:()=>{t=0}}];
+function LIM60(){return 60/3.6}
+let step=0;
+function showStep(n){step=Math.max(0,Math.min(STEPS.length-1,n));playing=false;STEPS[step].go();
+  $('gtitle').textContent=`${step+1}. ${STEPS[step].t}`;$('gbody').textContent=STEPS[step].b;
+  $('dots').innerHTML=STEPS.map((_,n)=>`<button aria-label="Step ${n+1}" aria-current="${n==step}">${n+1}</button>`).join('');
+  $('gprev').disabled=step==0;$('gnext').textContent=step==STEPS.length-1?'Start over':'Next →';render(true)}
+$('dots').onclick=e=>{const b=e.target.closest('button');if(b)showStep([...$('dots').children].indexOf(b))};
+$('gprev').onclick=()=>showStep(step-1);$('gnext').onclick=()=>showStep(step==STEPS.length-1?0:step+1);
+$('find').onclick=()=>{const{k,eps,lim}=P();const f=findFalse(k,eps,lim,t+1/FPS,10)??findFalse(k,eps,lim,0,10);
+  playing=false;if(f!=null){t=f;render(true)}else{$('gtitle').textContent='No false ticket with these settings';$('gbody').textContent='Try a smaller h, a bigger ε, or press New noise.'}};
+$('play').onclick=toggle;scene.onclick=toggle;
+document.addEventListener('keydown',ev=>{if(ev.code=='Space'&&!/INPUT|SELECT|BUTTON/.test(ev.target.tagName)){ev.preventDefault();toggle()}});
+$('reset').onclick=()=>{playing=false;t=0;render(true)};
+$('reroll').onclick=()=>{seed=(seed*16807+11)%2147483647;draw();render(true)};
+$('tslider').oninput=e=>{playing=false;t=+e.target.value;render(true)};
+['k','eps','lim'].forEach(id=>$(id).oninput=()=>{cache=null;render(true)});
+const ro=new ResizeObserver(()=>{cache=null;render(true)});[sv,c1,c2].forEach(el=>ro.observe(el));
+draw();showStep(0);
+}
+</script>
+</body>
+</html>
